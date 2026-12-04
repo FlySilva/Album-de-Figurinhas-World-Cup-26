@@ -1,91 +1,130 @@
 # 📒 Álbum de Figurinhas — Copa do Mundo 2026
 
-Projeto acadêmico desenvolvido nas disciplinas de **Banco de Dados e Python**, simulando um sistema digital de álbum de figurinhas da Copa do Mundo FIFA 2026. O sistema permite que usuários cadastrem conta, colecionem figurinhas de jogadores, acompanhem o progresso do álbum e realizem trocas entre si.
+Projeto acadêmico desenvolvido nas disciplinas de **Banco de Dados e Python**, simulando um sistema digital de álbum de figurinhas da Copa do Mundo FIFA 2026. O usuário faz login pelo nome, visualiza o álbum completo, consulta suas figurinhas e identifica quais ainda estão faltando na coleção.
 
 ---
 
 ## 🗂️ Estrutura do Projeto
 
 ```
-album-de-figurinhas/
-├── main.py            # Menu interativo — ponto de entrada do sistema
-├── database.py        # Conexão com o banco e criação das tabelas
-├── usuario.py         # Cadastro, login e gerenciamento de usuários
-├── colecao.py         # Gerenciamento da coleção de figurinhas
-├── troca.py           # Sistema de trocas entre usuários
-└── dados_iniciais.sql # Script SQL com seleções, jogadores e figurinhas
+copa2026/
+├── programa.py     # Sistema principal em Python (menu + funções)
+└── Copa_expo.sql   # Script SQL de criação do banco de dados
 ```
 
 ---
 
 ## 🐍 Parte 1 — Python
 
-### Como funciona
+### Conexão com o banco de dados
 
-O programa roda no terminal através do arquivo `main.py`, que apresenta um menu interativo. Todo o acesso ao banco de dados é feito via biblioteca `mysql-connector-python`, e cada arquivo Python cuida de uma responsabilidade diferente do sistema.
-
-### Arquivos e suas funções
-
-#### `database.py` — Conexão e criação das tabelas
-Responsável por conectar ao MySQL usando as configurações definidas no dicionário `CONFIG`, e por criar todas as tabelas do banco automaticamente na primeira execução, caso ainda não existam.
+A conexão é estabelecida no início do programa usando `mysql.connector`, com as seguintes configurações:
 
 ```python
-CONFIG = {
-    "host":     "localhost",
-    "user":     "root",
-    "password": "sua_senha",  # substitua pela sua senha
-    "database": "album-de-figurinhas"
-}
+import mysql.connector
+
+copa_expo = mysql.connector.connect(
+    host='localhost',
+    user='root',
+    password='root',
+    database='copa_expo'
+)
+cursorcp = copa_expo.cursor()
 ```
 
-#### `usuario.py` — Cadastro e autenticação
-Gerencia o cadastro de novos usuários e o login. As senhas são armazenadas com criptografia **SHA-256** — nunca em texto puro. Funções disponíveis:
+> O cursor `cursorcp` é global e reutilizado por todas as funções do sistema para executar os comandos SQL.
 
-- `cadastrar_usuario(nome, email, senha)` — cadastra um novo usuário
-- `login(email, senha)` — verifica credenciais e retorna os dados do usuário
-- `buscar_usuario(id_usuario)` — busca um usuário pelo ID
-- `listar_usuarios()` — lista todos os usuários cadastrados
-- `alterar_senha(id_usuario, senha_nova)` — atualiza a senha
-- `excluir_usuario(id_usuario)` — remove um usuário
+---
 
-#### `colecao.py` — Gerenciamento da coleção
-Controla todas as operações relacionadas às figurinhas do usuário. Funções disponíveis:
+### Funções do sistema
 
-- `adicionar_figurinha(id_usuario, numero)` — adiciona figurinha; se já existir, incrementa a quantidade e marca como **repetida** automaticamente
-- `remover_figurinha(id_usuario, numero)` — remove uma figurinha da coleção
-- `ver_colecao(id_usuario)` — exibe a coleção completa com JOIN entre figurinha, jogador e seleção
-- `figurinhas_faltando(id_usuario)` — retorna figurinhas que o usuário ainda não possui
-- `figurinhas_repetidas(id_usuario)` — retorna apenas as figurinhas marcadas como repetidas
-- `progresso_album(id_usuario)` — retorna estatísticas: total, tenho, faltando, repetidas e percentual
+#### `login()`
+Solicita o nome do usuário em loop até encontrar um cadastro válido no banco. Utiliza `fetchone()` para buscar o registro e retorna o `usu_id` do usuário autenticado.
 
-#### `troca.py` — Sistema de trocas
-Gerencia as trocas entre usuários. O motor de matchmaking cruza automaticamente as figurinhas repetidas de um usuário com as que faltam para outro. Funções disponíveis:
+```python
+def login():
+    while True:
+        Nome = input('Digite seu nome:')
+        sql = "SELECT * FROM Usuario WHERE usu_nome = %s"
+        cursorcp.execute(sql, (Nome,))
+        login_correto = cursorcp.fetchone()
+        if login_correto:
+            print('Seja bem vindo(a)', Nome)
+            return login_correto[0]   # retorna usu_id
+        else:
+            print('Usuário incorreto')
+```
 
-- `propor_troca(id_usuario, numero)` — publica uma figurinha repetida para troca
-- `buscar_matches(id_usuario)` — encontra usuários com quem vale trocar usando JOIN entre coleções
-- `aceitar_troca(id_troca, id_usuario_aceita)` — conclui a troca e atualiza as coleções dos dois lados
-- `cancelar_troca(id_troca, id_usuario)` — cancela uma troca aberta
-- `listar_trocas_abertas()` — exibe todas as trocas disponíveis na plataforma
+---
 
-#### `main.py` — Menu interativo
-Ponto de entrada do sistema. Gerencia a sessão do usuário logado e apresenta os menus navegáveis no terminal:
+#### `menu(usuario_logado)`
+Exibe o menu principal em loop enquanto o usuário navega pelo sistema. Recebe o `usu_id` do login e o repassa às funções que precisam filtrar dados por usuário.
 
 ```
-────────────────────────────────────────────────
-  Copa 2026 — Álbum de Figurinhas
-────────────────────────────────────────────────
-  1. Cadastrar conta
-  2. Entrar (login)
-  0. Sair
-
-  [Após o login]
-  1. Ver minha coleção
-  2. Adicionar figurinha
-  3. Ver figurinhas que faltam
-  4. Ver figurinhas repetidas
-  5. Estatísticas do álbum
-  6. Menu de trocas
+MENU
+1- Ver Álbum
+2- Minhas figurinhas
+3- Figurinhas faltantes
+4- Pesquisar figurinha
+5- Sair
 ```
+
+---
+
+#### `ver_album(usu_id)`
+Exibe todos os jogadores do álbum com seus respectivos países. Realiza um `INNER JOIN` entre as tabelas `Jogador` e `Selecao` para mostrar o nome, posição, número e seleção de cada jogador.
+
+```python
+SELECT jog_nome, jog_pos, jog_num, selecao.sel_pais
+FROM Jogador
+INNER JOIN Selecao ON Jogador.id_selecao = Selecao.sel_id
+```
+
+---
+
+#### `minhas_figurinhas(usu_id)`
+Exibe as figurinhas que o usuário logado já possui na sua coleção. Usa **três INNER JOINs** em cadeia partindo de `Colecao`, filtrando pelo `id_usuario` do usuário logado:
+
+```python
+SELECT
+    Jogador.jog_nome,
+    Selecao.sel_pais,
+    Figurinha.fig_raridade
+FROM Colecao
+INNER JOIN Figurinha ON Colecao.id_figurinha = Figurinha.fig_id
+INNER JOIN Jogador   ON Figurinha.id_jogador  = Jogador.jog_id
+INNER JOIN Selecao   ON Jogador.id_selecao    = Selecao.sel_id
+WHERE Colecao.id_usuario = %s
+```
+
+Resultado exibido:
+```
+=== MINHAS FIGURINHAS ===
+
+Jogador: Vinicius Jr. | País: Brasil | Raridade: Lendária
+```
+
+---
+
+#### `figurinhas_faltantes(usu_id)`
+Mostra as figurinhas que o usuário **ainda não possui**. Utiliza uma subconsulta com `NOT IN` para identificar os `fig_id` que não estão na `Colecao` do usuário:
+
+```python
+SELECT
+    Jogador.jog_nome,
+    Selecao.sel_pais,
+    Figurinha.fig_raridade
+FROM Figurinha
+INNER JOIN Jogador ON Figurinha.id_jogador = Jogador.jog_id
+INNER JOIN Selecao ON Jogador.id_selecao   = Selecao.sel_id
+WHERE Figurinha.fig_id NOT IN (
+    SELECT id_figurinha
+    FROM Colecao
+    WHERE id_usuario = %s
+)
+```
+
+---
 
 ### Como executar
 
@@ -94,164 +133,182 @@ Ponto de entrada do sistema. Gerencia a sessão do usuário logado e apresenta o
 pip install mysql-connector-python
 ```
 
-**2. Configure sua senha em `database.py`:**
-```python
-CONFIG = {
-    "host":     "localhost",
-    "user":     "root",
-    "password": "sua_senha",  # troque aqui
-    "database": "copa2026"
-}
-```
+**2. Crie o banco de dados** (Parte 2 abaixo).
 
-**3. Execute o sistema:**
+**3. Execute o programa:**
 ```bash
-python main.py
+python programa.py
 ```
-As tabelas são criadas automaticamente na primeira execução.
 
 ---
 
 ## 🗄️ Parte 2 — Banco de Dados (MySQL)
 
-### Modelagem
+### Criação do banco
 
-O banco foi projetado a partir de um **modelo conceitual feito no BRModelo**, seguindo a notação de entidades, losangos de relacionamento e cardinalidades `(min, max)` em ambos os lados. O modelo lógico foi implementado no **MySQL Workbench** e depois integrado ao Python.
+```sql
+CREATE DATABASE Copa_expo;
+USE Copa_expo;
+```
+
+---
 
 ### Tabelas
 
-#### `selecao`
+#### `Usuario`
+Armazena os usuários do sistema. O login é feito pelo campo `usu_nome`.
+
+| Coluna      | Tipo          | Descrição              |
+|-------------|---------------|------------------------|
+| `usu_id`    | INT PK AUTO   | Identificador único    |
+| `usu_nome`  | VARCHAR(100)  | Nome do usuário        |
+| `usu_email` | VARCHAR(150)  | E-mail do usuário      |
+| `usu_senha` | VARCHAR(100)  | Senha do usuário       |
+
+---
+
+#### `Selecao`
 Armazena as seleções participantes da Copa 2026.
 
-| Coluna        | Tipo        | Descrição              |
-|---------------|-------------|------------------------|
-| id_selecao    | INT (PK)    | Identificador único    |
-| pais          | VARCHAR(60) | Nome do país           |
-| confederacao  | VARCHAR(10) | Ex: CONMEBOL, UEFA     |
+| Coluna      | Tipo         | Descrição                       |
+|-------------|--------------|---------------------------------|
+| `sel_id`    | INT PK AUTO  | Identificador único             |
+| `sel_pais`  | VARCHAR(50)  | Nome do país                    |
+| `sel_conf`  | VARCHAR(50)  | Confederação (ex: CONMEBOL, UEFA) |
 
-#### `jogador`
-Armazena os jogadores vinculados às suas seleções.
+---
 
-| Coluna     | Tipo         | Descrição                        |
-|------------|--------------|----------------------------------|
-| id_jogador | INT (PK)     | Identificador único              |
-| nome       | VARCHAR(100) | Nome do jogador                  |
-| posicao    | VARCHAR(20)  | Ex: ATA, MEI, ZAG, GOL          |
-| id_selecao | INT (FK)     | Referência à tabela `selecao`    |
+#### `Jogador`
+Registra os jogadores vinculados às suas seleções via chave estrangeira.
 
-#### `album`
-Dados do álbum da edição da Copa.
+| Coluna        | Tipo         | Descrição                         |
+|---------------|--------------|-----------------------------------|
+| `jog_id`      | INT PK AUTO  | Identificador único               |
+| `jog_nome`    | VARCHAR(100) | Nome do jogador                   |
+| `jog_pos`     | VARCHAR(50)  | Posição (ex: Atacante, Goleiro)   |
+| `jog_num`     | INT          | Número da camisa                  |
+| `id_selecao`  | INT FK       | Referência a `Selecao(sel_id)`    |
 
-| Coluna   | Tipo         | Descrição          |
-|----------|--------------|--------------------|
-| id_album | INT (PK)     | Identificador único|
-| nome     | VARCHAR(100) | Nome do álbum      |
-| edicao   | VARCHAR(20)  | Ex: 2026           |
-| ano      | INT          | Ano da edição      |
+---
 
-#### `figurinha`
-Cada figurinha do álbum. O `numero` é a chave primária, pois é único dentro da Copa 2026.
+#### `Album`
+Dados do álbum da edição da Copa 2026.
 
-| Coluna     | Tipo     | Descrição                         |
-|------------|----------|-----------------------------------|
-| numero     | INT (PK) | Número da figurinha no álbum      |
-| raridade   | INT      | Escala de 1 a 5                   |
-| id_jogador | INT (FK) | Referência à tabela `jogador`     |
-| id_album   | INT (FK) | Referência à tabela `album`       |
+| Coluna       | Tipo         | Descrição           |
+|--------------|--------------|---------------------|
+| `alb_id`     | INT PK AUTO  | Identificador único |
+| `alb_nome`   | VARCHAR(50)  | Nome do álbum       |
+| `alb_edicao` | VARCHAR(50)  | Edição do álbum     |
+| `alb_ano`    | YEAR         | Ano da edição       |
 
-#### `usuario`
-Usuários cadastrados no sistema.
+---
 
-| Coluna     | Tipo         | Descrição                        |
-|------------|--------------|----------------------------------|
-| id_usuario | INT (PK)     | Identificador único              |
-| nome       | VARCHAR(100) | Nome do usuário                  |
-| email      | VARCHAR(150) | E-mail único                     |
-| senha_hash | VARCHAR(255) | Senha criptografada com SHA-256  |
-| criado_em  | DATETIME     | Data de cadastro                 |
+#### `Figurinha`
+Cada figurinha do álbum, associada a um jogador e ao álbum.
 
-#### `colecao` — Entidade Associativa
-Registra quais figurinhas cada usuário possui. Por ser uma relação N:N entre `usuario` e `figurinha`, ela é uma **entidade associativa** com chave primária composta.
+| Coluna         | Tipo         | Descrição                          |
+|----------------|--------------|------------------------------------|
+| `fig_id`       | INT PK AUTO  | Identificador único                |
+| `fig_raridade` | VARCHAR(50)  | Raridade (ex: Comum, Rara, Lendária) |
+| `id_jogador`   | INT FK       | Referência a `Jogador(jog_id)`     |
+| `id_album`     | INT FK       | Referência a `Album(alb_id)`       |
 
-| Coluna     | Tipo     | Descrição                                  |
-|------------|----------|--------------------------------------------|
-| id_usuario | INT (FK) | Referência à tabela `usuario`              |
-| numero     | INT (FK) | Referência à tabela `figurinha`            |
-| qtd        | INT      | Quantidade dessa figurinha que o usuário tem |
-| repetida   | BOOLEAN  | TRUE se o usuário tiver mais de uma        |
-| data_add   | DATETIME | Data em que foi adicionada                 |
+---
 
-> 🔑 **Chave primária composta:** `(id_usuario, numero)`
+#### `Colecao` — Entidade Associativa
+Liga `Usuario` e `Figurinha` em uma relação N:N. Registra quais figurinhas cada usuário possui, quando foi adicionada, se é repetida e em qual quantidade.
 
-#### `troca`
-Registro das trocas propostas entre usuários.
+| Coluna          | Tipo         | Descrição                               |
+|-----------------|--------------|-----------------------------------------|
+| `col_id`        | INT PK AUTO  | Identificador único                     |
+| `col_data`      | DATE         | Data de adição à coleção               |
+| `col_repetida`  | BOOLEAN      | TRUE se o usuário tiver duplicada       |
+| `col_qtd`       | INT          | Quantidade dessa figurinha              |
+| `id_usuario`    | INT FK       | Referência a `Usuario(usu_id)`          |
+| `id_figurinha`  | INT FK       | Referência a `Figurinha(fig_id)`        |
 
-| Coluna     | Tipo        | Descrição                                      |
-|------------|-------------|------------------------------------------------|
-| id_troca   | INT (PK)    | Identificador único                            |
-| id_usuario | INT (FK)    | Usuário que propôs a troca                     |
-| numero     | INT (FK)    | Figurinha oferecida                            |
-| status     | VARCHAR(20) | `aberta`, `concluida` ou `cancelada`           |
-| criada_em  | DATETIME    | Data da proposta                               |
+> 📌 `Colecao` é a **entidade associativa** modelada no BRModelo entre `Usuario` e `Figurinha`.
 
-### Relacionamentos
+---
+
+#### `Troca`
+Registra trocas propostas por um usuário.
+
+| Coluna       | Tipo         | Descrição                                     |
+|--------------|--------------|-----------------------------------------------|
+| `tro_id`     | INT PK AUTO  | Identificador único                           |
+| `tro_data`   | DATE         | Data da troca                                 |
+| `tro_status` | VARCHAR(25)  | Status (ex: aberta, concluída, cancelada)     |
+| `id_usuario` | INT FK       | Referência a `Usuario(usu_id)`                |
+
+---
+
+#### `Troca_Figurinha`
+Tabela de junção N:N entre `Troca` e `Figurinha`. Permite que uma troca envolva múltiplas figurinhas.
+
+| Coluna         | Tipo        | Descrição                           |
+|----------------|-------------|-------------------------------------|
+| `t_f_id`       | INT PK AUTO | Identificador único                 |
+| `id_troca`     | INT FK      | Referência a `Troca(tro_id)`        |
+| `id_figurinha` | INT FK      | Referência a `Figurinha(fig_id)`    |
+
+---
+
+### Relacionamentos entre tabelas
 
 ```
-usuario   ──(1,1)── colecao ──(0,N)── figurinha
-figurinha ──(N,1)── pertence ──(1,1)── album
-figurinha ──(1,1)── representa ──(1,N)── jogador
-jogador   ──(N,1)── integra ──(1,1)── selecao
-usuario   ──(1,1)── propõe ──(0,N)── troca
-troca     ──(1,1)── envolve ──(0,N)── figurinha
+Usuario      ──< Colecao >──  Figurinha
+Figurinha    >──            ──  Jogador
+Figurinha    >──            ──  Album
+Jogador      >──            ──  Selecao
+Usuario      ──<            ──  Troca
+Troca        ──< Troca_Figurinha >──  Figurinha
 ```
 
-### Dados iniciais — `dados_iniciais.sql`
+---
 
-O arquivo popula o banco com os dados da Copa 2026:
+### Como criar o banco
 
-- **1** álbum
-- **10** seleções (Brasil, Argentina, França, Inglaterra, Alemanha, Espanha, Portugal, Noruega, Egito, Bélgica)
-- **19** jogadores (Vinicius Jr., Messi, Mbappé, Haaland, Cristiano Ronaldo, entre outros)
-- **19** figurinhas com raridade de 4 a 5 estrelas
+Execute o script `Copa_expo.sql` no MySQL:
 
-Para popular o banco:
 ```bash
-mysql -u root -p album-de-figurinhas < dados_iniciais.sql
+mysql -u root -p < Copa_expo.sql
 ```
+
+Ou abra o arquivo no **MySQL Workbench** e execute.
 
 ---
 
 ## 🔗 Integração Python + MySQL
 
 ```
-BRModelo Conceitual
+BRModelo (modelo conceitual)
         ↓
-  MySQL Workbench (modelo lógico + físico)
+MySQL Workbench (modelo lógico/físico)
         ↓
-  Tabelas criadas via database.py
+Banco Copa_expo criado via Copa_expo.sql
         ↓
-  Python acessa via mysql-connector-python
+Python conecta via mysql-connector-python
         ↓
-  CRUD em usuario / colecao / troca
+cursorcp executa os SELECT com JOINs
         ↓
-  Menu interativo no terminal (main.py)
+Menu interativo no terminal
 ```
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 
-| Tecnologia              | Uso                                      |
-|-------------------------|------------------------------------------|
-| Python 3                | Linguagem principal da aplicação         |
-| MySQL                   | Banco de dados relacional                |
-| MySQL Workbench         | Modelagem lógica e administração do banco|
-| BRModelo                | Modelagem conceitual (entidades e relacionamentos) |
-| mysql-connector-python  | Biblioteca de conexão Python ↔ MySQL    |
-| SHA-256                 | Criptografia das senhas dos usuários     |
+| Tecnologia              | Uso                                                    |
+|-------------------------|--------------------------------------------------------|
+| Python 3                | Linguagem principal — menu, funções e lógica           |
+| MySQL                   | Banco de dados relacional                              |
+| MySQL Workbench         | Modelagem lógica e execução do script SQL              |
+| BRModelo                | Modelagem conceitual (entidades, losangos, cardinalidades) |
+| mysql-connector-python  | Biblioteca de conexão Python ↔ MySQL (`cursorcp`)     |
 
 ---
 
 ## 👨‍💻 Autor
 
-Desenvolvido por **Gabryel Oliveira** como projeto acadêmico das disciplinas de **Banco de Dados e Python**.
+Desenvolvido por **Gabryel** como projeto acadêmico das disciplinas de **Banco de Dados e Python**.
